@@ -1,0 +1,15 @@
+# Operating system clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor and tool settings (personal, not part of the project)
+.vscode/
+.idea/
+.claude/
+
+# Python cache
+__pycache__/
+
+# Dependencies, if you ever add any
+node_modules/

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cloudhopper — a tiny flight simulator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <!-- Three.js is loaded straight from a CDN, so there's nothing to install -->
+    <script type="importmap">
+      { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="loading">Generating island…</div>
+
+    <section id="menu">
+      <div class="menu-card">
+        <p class="eyebrow">A tiny flight simulator</p>
+        <h1>Cloudhopper</h1>
+        <p class="tagline">Take off, thread the gold rings around the island, then land back on the runway.</p>
+        <div class="menu-actions">
+          <button class="btn primary" data-start="runway">Take off from the runway</button>
+          <button class="btn" data-start="air">Start in the air</button>
+        </div>
+        <div class="controls-grid">
+          <div><kbd>W</kbd><kbd>S</kbd><span>Nose down / up</span></div>
+          <div><kbd>A</kbd><kbd>D</kbd><span>Roll left / right</span></div>
+          <div><kbd>R</kbd><kbd>F</kbd><span>Throttle up / down</span></div>
+          <div><kbd>Q</kbd><kbd>E</kbd><span>Rudder</span></div>
+          <div><kbd>Space</kbd><span>Wheel brakes</span></div>
+          <div><kbd>C</kbd><span>Switch camera</span></div>
+        </div>
+        <p class="fineprint">Best with a keyboard · <kbd>H</kbd> all controls · <kbd>M</kbd> sound</p>
+      </div>
+    </section>
+
+    <div id="hud" class="hidden">
+      <div class="mission panel">
+        <div class="mission-item"><span class="label">Rings</span><span id="hud-rings" class="mono">0 / 10</span></div>
+        <div class="mission-item"><span class="label">Time</span><span id="hud-time" class="mono">0:00.0</span></div>
+        <div class="mission-item"><span class="label">Best</span><span id="hud-best" class="mono">—</span></div>
+      </div>
+      <div class="keys-hint">H help · C camera · P pause · Enter restart</div>
+
+      <div class="warnings">
+        <div id="warn-stall" class="warning">STALL</div>
+        <div id="warn-pullup" class="warning">PULL UP</div>
+      </div>
+      <div id="message" class="message panel hidden">
+        <div id="message-title"></div>
+        <div id="message-sub"></div>
+      </div>
+      <div id="toast" class="toast panel hidden"></div>
+
+      <div id="marker" class="hidden">
+        <div class="marker-diamond"></div>
+        <div id="marker-arrow" class="marker-arrow"></div>
+        <span id="marker-label"></span>
+      </div>
+
+      <div class="cluster panel">
+        <div class="instrument">
+          <canvas id="horizon"></canvas>
+          <div id="hud-heading" class="heading mono">360° N</div>
+        </div>
+        <div class="readouts">
+          <div class="readout"><span class="label">SPD</span><span id="hud-speed" class="value mono">0</span><span class="unit">km/h</span></div>
+          <div class="readout"><span class="label">ALT</span><span id="hud-alt" class="value mono">0</span><span class="unit">m</span></div>
+          <div class="readout small"><span class="label">AGL</span><span id="hud-agl" class="value mono">0</span><span class="unit">m</span></div>
+          <div class="readout small"><span class="label">V/S</span><span id="hud-vs" class="value mono">0</span><span class="unit">m/s</span></div>
+          <div class="readout small"><span class="label">G</span><span id="hud-g" class="value mono">1.0</span><span class="unit"></span></div>
+        </div>
+      </div>
+
+      <div class="throttle panel">
+        <div class="throttle-track"><div id="throttle-fill"></div></div>
+        <span class="label">THR</span>
+        <span id="throttle-text" class="mono">0%</span>
+        <span id="hud-view" class="label view">CHASE</span>
+        <span id="hud-assist" class="label view">ASSIST</span>
+      </div>
+    </div>
+
+    <div id="help" class="hidden">
+      <div class="help-card panel">
+        <h2>Controls</h2>
+        <div class="help-grid">
+          <span><kbd>W</kbd> <kbd>S</kbd></span><span>Nose down / nose up (also <kbd>↑</kbd> <kbd>↓</kbd>)</span>
+          <span><kbd>A</kbd> <kbd>D</kbd></span><span>Roll left / right (also <kbd>←</kbd> <kbd>→</kbd>), steer on the ground</span>
+          <span><kbd>Q</kbd> <kbd>E</kbd></span><span>Rudder left / right</span>
+          <span><kbd>R</kbd> <kbd>F</kbd></span><span>Throttle up / down</span>
+          <span><kbd>Space</kbd></span><span>Wheel brakes</span>
+          <span><kbd>C</kbd></span><span>Chase / cockpit camera</span>
+          <span><kbd>X</kbd></span><span>Flight assist on / off (off = barrel rolls allowed)</span>
+          <span><kbd>I</kbd></span><span>Invert pitch (W = nose up)</span>
+          <span><kbd>P</kbd></span><span>Pause</span>
+          <span><kbd>Enter</kbd></span><span>Restart</span>
+          <span><kbd>Backspace</kbd></span><span>Back to the menu</span>
+          <span><kbd>M</kbd></span><span>Sound on / off</span>
+        </div>
+        <h2>Flying tips</h2>
+        <ul>
+          <li>On the runway, hold <kbd>R</kbd> for full throttle. At about 110 km/h, hold <kbd>S</kbd> to lift off.</li>
+          <li>To turn, roll with <kbd>A</kbd>/<kbd>D</kbd> and pull back a little with <kbd>S</kbd>.</li>
+          <li>Too slow and the wing stalls, so keep your speed above 100 km/h.</li>
+          <li>To land, line up with the runway, reduce throttle and touch down gently, wings level.</li>
+        </ul>
+        <p class="fineprint">Click anywhere or press <kbd>H</kbd> to close</p>
+      </div>
+    </div>
+
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
