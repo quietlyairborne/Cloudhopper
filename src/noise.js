@@ -1,3 +1,7 @@
+/**
+ * 确定性伪随机数与程序化噪声模块（src/noise.js）
+ * 实现零依赖 Mulberry32 PRNG、2D Simplex 噪声与多倍频分形噪声（fBm），用于生成海岛地形。
+ */
 // Small, dependency-free helpers for procedural generation.
 
 // Seeded random number generator: the same seed always gives the same island.

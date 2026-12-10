@@ -1,3 +1,7 @@
+/**
+ * 环岛金环航线规划与连续穿环判定模块（src/course.js）
+ * 通过射线与环面法向量点积符号变化，精确检测高速运动下两帧之间的穿环交点，防止漏判。
+ */
 import * as THREE from 'three';
 import { mulberry32 } from './noise.js';
 import { RUNWAY, WATER_LEVEL } from './world.js';

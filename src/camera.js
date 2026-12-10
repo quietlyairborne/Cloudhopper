@@ -1,3 +1,7 @@
+/**
+ * 多视角镜头控制模块（src/camera.js）
+ * 支持追尾视角（带速度动态 FOV 与防穿地钳位）、第一人称驾驶舱视角、主菜单与坠机环绕视角。
+ */
 import * as THREE from 'three';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);

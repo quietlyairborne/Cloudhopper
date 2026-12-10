@@ -1,3 +1,7 @@
+/**
+ * 坠毁粒子爆炸与水花特效模块（src/effects.js）
+ * 模拟 36 块受重力与地面反弹作用的碎片、扩张火球/水花以及持续上升的烟柱效果。
+ */
 import * as THREE from 'three';
 import { WATER_LEVEL } from './world.js';
 

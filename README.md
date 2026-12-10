@@ -1,78 +1,72 @@
-# Cloudhopper ✈️
+# 云跃飞行 · Cloudhopper V2.0 ✈️
 
-A little 3D flight simulator that runs in your web browser, built with JavaScript and [Three.js](https://threejs.org/).
+一款运行在浏览器中的轻量级 3D 飞行模拟器，基于原生 **JavaScript (ES Modules)**、**Three.js (WebGL)**、**Canvas 2D** 与 **Web Audio API** 构建，支持**纯离线零安装运行**。
 
-Take off from a valley runway, fly through 10 gold rings around a mountainous island, then land back where you started.
+从山谷机场跑道滑跑起飞，依次穿越环岛 10 个金色航标环，最终平稳降落回跑道。
 
-## Features
+## 核心特性与 V2.0 升级亮点
 
-- A low-poly island generated from noise: mountains, a valley, lakes, forests, clouds and the sea
-- A simplified but real flight model: thrust, lift, drag, stalls, landing gear and brakes
-- A beginner-friendly **flight assist** (press `X` to turn it off for barrel rolls)
-- A HUD with an artificial horizon, speed, altitude, vertical speed, G-force and throttle
-- A ring course with a timer and saved best times, plus a marker pointing to the next ring
-- Chase and cockpit cameras, synthesised engine and wind sounds, crash effects, stall and terrain warnings
+- **全中文 / 中英双语实时切换（V2.0）**：内置 `src/i18n.js`，支持按 `L` 键或点击菜单按钮在中文与英文界面之间无缝热切换。
+- **多机型真实气动预设与涂装（V2.0）**：支持在主菜单或飞行中按 `V` 键切换 3 种机型：
+  - **云雀教练机**：经典红白螺旋桨，操控均衡易上手；
+  - **雷鹰喷气机**：蓝白后掠翼 + 动态加力尾焰，高推重比高速机动；
+  - **晨风滑翔机**：翠绿高展弦比长翼，高升力低阻力，慢速盘旋稳定。
+- **昼夜与天气环境实时切换（V2.0）**：按 `T` 键或菜单切换 **晴朗白昼 / 黄昏日落 / 晨雾挑战**，实时驱动自定义 GLSL 天空着色器、太阳角度光照、云海色温与场景雾效。
+- **HUD 实时航图雷达与气动遥测（V2.0）**：
+  - 右上角离屏预渲染海岛等高地形图 + 实时飞机航向、10 金环位置与引导虚线（`N` 键开关）；
+  - 左上角实时显示攻角 $\alpha$、升力系数 $C_L$、升/阻力加速度与 FPS（`G` 键开关）。
+- **120Hz 空气动力学物理模型**：固定时间步长求解相对气流、攻角、升力/失速曲线、基础与诱导阻力、过载 G 值、新手飞行辅助及起落架接地判定。
+- **零素材 Web Audio 实时合成音效**：纯代码生成发动机轰鸣、桨叶脉动、随速风噪、失速警报与过环和弦。
 
-## Running it
+## 本地运行方式
 
-There's no build step and nothing to install except Python, but browsers block JavaScript modules opened straight from a file, so you need a local web server:
+### 方式一：Windows 一键启动（推荐）
+直接双击根目录的 `start.bat`，脚本将自动启动本地无缓存服务器并打开浏览器访问 <http://localhost:8088>。
 
+### 方式二：命令行启动
 ```powershell
 python serve.py
 ```
+随后在浏览器中打开 <http://localhost:8088>（可选指定端口：`python serve.py 9000`）。
 
-Then open <http://localhost:8000>. (`serve.py` is a tiny server that turns off caching, so a normal refresh always shows your latest code changes.)
+## 按键操作说明
 
-## Controls
-
-| Key | Action |
+| 按键 | 功能 |
 | --- | --- |
-| `W` / `S` (or `↑` / `↓`) | Nose down / nose up |
-| `A` / `D` (or `←` / `→`) | Roll left / right, steer on the ground |
-| `Q` / `E` | Rudder |
-| `R` / `F` | Throttle up / down |
-| `Space` | Wheel brakes |
-| `C` | Chase / cockpit camera |
-| `X` | Flight assist on / off |
-| `I` | Invert pitch |
-| `P` | Pause |
-| `Enter` | Restart |
-| `Backspace` | Back to the menu |
-| `H` | Help |
-| `M` | Sound on / off |
+| `W` / `S`（或 `↑` / `↓`） | 俯冲压头 / 拉升机头 |
+| `A` / `D`（或 `←` / `→`） | 左倾 / 右倾滚转（地面滑跑时控制转向） |
+| `Q` / `E` | 方向舵左偏 / 右偏航 |
+| `R` / `F` | 加大 / 减小油门 |
+| `Space` | 起落架刹车 |
+| `C` | 切换第三人称追尾视角 / 第一人称驾驶舱视角 |
+| `T` | **（V2.0）** 实时切换环境（晴朗白昼 / 黄昏日落 / 晨雾挑战） |
+| `V` | **（V2.0）** 切换机型预设（教练机 / 喷气机 / 滑翔机） |
+| `N` | **（V2.0）** 显示 / 隐藏右上角实时航图雷达小地图 |
+| `G` | **（V2.0）** 显示 / 隐藏左上角实时气动遥测面板 |
+| `L` | **（V2.0）** 中 / 英文界面实时切换 |
+| `X` | 开启 / 关闭新手飞行辅助（关闭后解锁特技滚筒） |
+| `I` | 反转俯仰控制 |
+| `P` / `Esc` | 暂停 / 继续 |
+| `Enter` | 重新开始当前任务 |
+| `Backspace` | 返回主菜单 |
+| `H` | 打开 / 关闭完整按键帮助面板 |
+| `M` | 静音开关 |
 
-**First flight:** hold `R` for full throttle, and when you pass about 110 km/h, hold `S` to lift off. Tap `A`/`D` to bank and the plane turns.
+## 代码模块结构
 
-## How the code is organised
-
-| File | What it does |
+| 文件 | 职责说明 |
 | --- | --- |
-| `index.html`, `style.css` | The page: menu, HUD and help screen |
-| `src/main.js` | Sets everything up and runs the game loop |
-| `src/world.js` | Terrain, water, runway, buildings, trees, clouds, sky and lighting |
-| `src/aircraft.js` | The plane's 3D model and flight physics |
-| `src/course.js` | The ring course |
-| `src/camera.js` | Chase, cockpit, menu and crash cameras |
-| `src/hud.js` | Instruments, messages and the target marker |
-| `src/input.js` | Keyboard input |
-| `src/audio.js` | Engine, wind and effect sounds, made with the Web Audio API |
-| `src/effects.js` | Crash explosion |
-| `src/noise.js` | Random numbers and noise for generating the island |
-
-### The flight model in a nutshell
-
-120 times a second, `Aircraft.step()` works out:
-
-1. **Where the air is coming from.** The *angle of attack* is the angle between where the nose points and where the plane is actually going.
-2. **Rotation.** Your stick inputs (which need airflow to work), plus the plane's natural tendency to point into the airflow like an arrow.
-3. **Forces.** Gravity, thrust from the propeller, lift (which grows with speed² and angle of attack, until the wing *stalls*), and drag.
-4. **Movement.** Velocity changes by force × time, and position changes by velocity × time.
-5. **The ground.** A gentle touchdown on flat ground is a landing; anything else is a crash.
-
-## Ideas for what to add next
-
-- Touch or gamepad controls
-- Different planes (a fast jet, a slow glider)
-- A day/night cycle or weather
-- More missions, such as landing on a tiny island or flying under bridges
-- A minimap
+| `index.html`, `style.css` | 页面入口、菜单选择器、HUD 仪表与毛玻璃视觉样式 |
+| `vendor/three.module.js` | 本地化的 Three.js r170 核心模块（保障纯离线运行） |
+| `start.bat`, `serve.py` | 一键启动脚本与禁用浏览器缓存的 Python 本地服务器 |
+| `src/main.js` | 主控入口、游戏状态机、120Hz 物理主循环与事件调度 |
+| `src/i18n.js` | **（V2.0 新增）** 中英双语词典与 DOM/状态热更新引擎 |
+| `src/world.js` | 程序化海岛地形、海面、跑道、机场、森林、云海及三套动态环境光照 |
+| `src/aircraft.js` | 三机型低多边形建模、可动舵面/尾焰动画与 120Hz 空气动力学引擎 |
+| `src/course.js` | 10 金环航线规划与防穿模连续线段穿环判定 |
+| `src/camera.js` | 追尾、驾驶舱、菜单环绕与坠机环绕多镜头控制器 |
+| `src/hud.js` | 人工地平线姿态仪、实时海岛雷达小地图、气动遥测面板与目标指示器 |
+| `src/input.js` | 键盘状态监听与操纵杆指数平滑滤波器 |
+| `src/audio.js` | 基于 Web Audio API 的全程序化实时音效合成器 |
+| `src/effects.js` | 陆地爆炸碎片火球与海面坠机水花粒子系统 |
+| `src/noise.js` | Mulberry32 确定性随机数、2D Simplex 噪声与 fBm 算法 |

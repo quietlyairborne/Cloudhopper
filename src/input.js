@@ -1,3 +1,7 @@
+/**
+ * 键盘输入采集与操纵杆指数平滑滤波模块（src/input.js）
+ * 将离散按键平滑映射为连续俯仰、滚转、偏航与油门控制量，提升手部操控质感。
+ */
 // Keyboard state. Stick inputs are smoothed so a key press feels like moving a real control stick.
 const NO_SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 

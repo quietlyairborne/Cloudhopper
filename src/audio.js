@@ -1,3 +1,7 @@
+/**
+ * Web Audio API 实时音频合成模块（src/audio.js）
+ * 零外部音频文件，纯代码实时合成发动机锯齿波、螺旋桨 LFO 脉动、随速风噪、失速警报与过环音效。
+ */
 // All sounds are synthesised live with the Web Audio API, so there are no audio files to load.
 export class EngineAudio {
   constructor() {
