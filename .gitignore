@@ -13,3 +13,6 @@ __pycache__/
 
 # Dependencies, if you ever add any
 node_modules/
+
+# Course deliverables (PPT, PDF, scripts, screenshots)
+deliverables/
