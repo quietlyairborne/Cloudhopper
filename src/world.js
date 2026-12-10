@@ -1,22 +1,85 @@
+/**
+ * 程序化海岛场景与动态光照/天气环境模块（src/world.js）
+ * 使用 2D Simplex 噪声与 fBm 构建低多边形地形、海水、机场跑道、建筑、森林与云层；
+ * V2.0 升级：新增晴朗白昼 / 黄昏日落 / 晨雾挑战三套实时着色器与雾效环境预设。
+ */
 import * as THREE from 'three';
 import { mulberry32, createNoise2D, fbm } from './noise.js';
 
-export const WORLD_SIZE = 6000; // metres, edge to edge
+export const WORLD_SIZE = 6000; // 海岛地图边长（米）
 export const WATER_LEVEL = 0;
 export const RUNWAY = { x: 0, z: 0, length: 800, width: 36, height: 12 };
 export const SUN_DIRECTION = new THREE.Vector3(-0.45, 0.62, 0.64).normalize();
 
-const SEGMENTS = 240; // terrain grid cells per side
-const CELL = WORLD_SIZE / SEGMENTS; // 25 m
+export const ENVIRONMENT_ORDER = ['day', 'sunset', 'fog'];
+export const ENVIRONMENTS = {
+  day: {
+    id: 'day',
+    nameKey: 'env_day',
+    skyTop: '#2f78d0',
+    skyHorizon: '#cde3f3',
+    sunColor: '#fff2d6',
+    sunDir: [-0.45, 0.62, 0.64],
+    sunLightColor: '#fff3dd',
+    sunIntensity: 2.6,
+    hemiSky: '#dbeeff',
+    hemiGround: '#5d5a48',
+    hemiIntensity: 1.2,
+    fogColor: '#cde3f3',
+    fogNear: 900,
+    fogFar: 5600,
+    waterColor: '#2d78a0',
+    waterSpecular: '#bfe6ff',
+    cloudColor: '#ffffff',
+    cloudEmissive: '#9fb4c8',
+  },
+  sunset: {
+    id: 'sunset',
+    nameKey: 'env_sunset',
+    skyTop: '#1d2d5c',
+    skyHorizon: '#f49a59',
+    sunColor: '#ffd27a',
+    sunDir: [-0.28, 0.14, -0.95],
+    sunLightColor: '#ffad60',
+    sunIntensity: 2.8,
+    hemiSky: '#ffb885',
+    hemiGround: '#3d3348',
+    hemiIntensity: 1.05,
+    fogColor: '#e89868',
+    fogNear: 750,
+    fogFar: 4600,
+    waterColor: '#254a6b',
+    waterSpecular: '#ffbe70',
+    cloudColor: '#ffe1c4',
+    cloudEmissive: '#c27154',
+  },
+  fog: {
+    id: 'fog',
+    nameKey: 'env_fog',
+    skyTop: '#7c93a8',
+    skyHorizon: '#cddae3',
+    sunColor: '#eef5fa',
+    sunDir: [-0.35, 0.48, 0.80],
+    sunLightColor: '#e3edf5',
+    sunIntensity: 1.55,
+    hemiSky: '#d9e5ee',
+    hemiGround: '#6f7c82',
+    hemiIntensity: 1.35,
+    fogColor: '#c9d7e2',
+    fogNear: 150,
+    fogFar: 1350,
+    waterColor: '#4d778c',
+    waterSpecular: '#c8dce8',
+    cloudColor: '#e4edf2',
+    cloudEmissive: '#a6b8c4',
+  },
+};
+
+const SEGMENTS = 240; // 地形单边网格数
+const CELL = WORLD_SIZE / SEGMENTS; // 每格 25m
 const HALF = WORLD_SIZE / 2;
 const VERTS = SEGMENTS + 1;
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
-
-const SKY = {
-  top: new THREE.Color('#2f78d0'),
-  horizon: new THREE.Color('#cde3f3'),
-  sun: new THREE.Color('#fff2d6'),
-};
 
 const PALETTE = {
   deep: new THREE.Color('#2b5f72'),
@@ -43,8 +106,10 @@ export class World {
     this.hillNoise = createNoise2D(this.random);
     this.ridgeNoise = createNoise2D(this.random);
     this.detailNoise = createNoise2D(this.random);
+    this.sunDirection = SUN_DIRECTION.clone();
+    this.envId = 'day';
 
-    // Height of every terrain grid point. Collisions read the same numbers the mesh is built from.
+    // 预计算每个网格顶点的海拔高度，确保视觉网格与物理碰撞完全一致
     this.heights = new Float32Array(VERTS * VERTS);
     for (let iz = 0; iz < VERTS; iz++) {
       for (let ix = 0; ix < VERTS; ix++) {
@@ -60,23 +125,56 @@ export class World {
     this.buildClouds();
     this.buildSky();
     this.buildLights();
-    scene.fog = new THREE.Fog(SKY.horizon, 900, 5600);
+    this.fog = new THREE.Fog('#cde3f3', 900, 5600);
+    scene.fog = this.fog;
+    this.setEnvironment('day');
+  }
+
+  // 实时切换环境氛围（白昼 / 黄昏 / 晨雾）
+  setEnvironment(envId) {
+    const env = ENVIRONMENTS[envId] || ENVIRONMENTS.day;
+    this.envId = env.id;
+    this.sunDirection.set(...env.sunDir).normalize();
+
+    this.skyMaterial.uniforms.topColor.value.set(env.skyTop);
+    this.skyMaterial.uniforms.horizonColor.value.set(env.skyHorizon);
+    this.skyMaterial.uniforms.sunColor.value.set(env.sunColor);
+    this.skyMaterial.uniforms.sunDirection.value.copy(this.sunDirection);
+
+    this.sun.color.set(env.sunLightColor);
+    this.sun.intensity = env.sunIntensity;
+    this.hemiLight.color.set(env.hemiSky);
+    this.hemiLight.groundColor.set(env.hemiGround);
+    this.hemiLight.intensity = env.hemiIntensity;
+
+    this.fog.color.set(env.fogColor);
+    this.fog.near = env.fogNear;
+    this.fog.far = env.fogFar;
+
+    this.waterMaterial.color.set(env.waterColor);
+    this.waterMaterial.specular.set(env.waterSpecular);
+    this.cloudMaterial.color.set(env.cloudColor);
+    this.cloudMaterial.emissive.set(env.cloudEmissive);
+    return env;
+  }
+
+  cycleEnvironment() {
+    const idx = ENVIRONMENT_ORDER.indexOf(this.envId);
+    const next = ENVIRONMENT_ORDER[(idx + 1) % ENVIRONMENT_ORDER.length];
+    return this.setEnvironment(next);
   }
 
   // ---------------------------------------------------------------- terrain shape
 
   generateHeight(x, z) {
-    // 0 at the island centre, 1 at the map edge, wobbled so the coastline isn't a perfect circle
     const d = Math.hypot(x, z) / HALF + fbm(this.detailNoise, x / 1500, z / 1500, 3) * 0.18;
     const hills = fbm(this.hillNoise, x / 1100, z / 1100, 5) * 70;
     const ridge = 1 - Math.abs(fbm(this.ridgeNoise, x / 750, z / 750, 4));
     const mountains = ridge ** 3 * 430 * smoothstep(0.15, 0.55, d);
-    // a long valley runs along the runway from sea to sea, leaving clear approaches at both ends
     const valley = smoothstep(150, 750, Math.abs(x - RUNWAY.x));
     let h = 22 + hills * lerp(0.35, 1, valley) + mountains * valley;
-    h = lerp(h, -60, smoothstep(0.62, 0.95, d)); // sink the edges into the sea
+    h = lerp(h, -60, smoothstep(0.62, 0.95, d));
 
-    // flatten the land around the runway
     const dx = Math.max(Math.abs(x - RUNWAY.x) - RUNWAY.width / 2 - 40, 0);
     const dz = Math.max(Math.abs(z - RUNWAY.z) - RUNWAY.length / 2 - 80, 0);
     return lerp(RUNWAY.height, h, smoothstep(0, 260, Math.hypot(dx, dz)));
@@ -86,11 +184,11 @@ export class World {
     return this.heights[iz * VERTS + ix];
   }
 
-  // Exact height of the rendered terrain surface at (x, z).
+  // 精确插值计算 (x, z) 处的渲染表面海拔高度
   heightAt(x, z) {
     const fx = (x + HALF) / CELL;
     const fz = (z + HALF) / CELL;
-    if (fx < 0 || fz < 0 || fx >= SEGMENTS || fz >= SEGMENTS) return -60; // open sea
+    if (fx < 0 || fz < 0 || fx >= SEGMENTS || fz >= SEGMENTS) return -60;
     const ix = Math.floor(fx);
     const iz = Math.floor(fz);
     const u = fx - ix;
@@ -99,12 +197,11 @@ export class World {
     const h10 = this.gridHeight(ix + 1, iz);
     const h01 = this.gridHeight(ix, iz + 1);
     const h11 = this.gridHeight(ix + 1, iz + 1);
-    // each grid cell is two triangles split along the 10–01 diagonal (matches buildTerrain)
     if (u + v <= 1) return h00 + (h10 - h00) * u + (h01 - h00) * v;
     return h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v);
   }
 
-  // 1 = perfectly flat ground, 0 = a vertical cliff.
+  // 地面平坦度：1 = 绝对水平，0 = 垂直峭壁
   flatnessAt(x, z) {
     const e = 2;
     const dx = (this.heightAt(x + e, z) - this.heightAt(x - e, z)) / (2 * e);
@@ -150,7 +247,6 @@ export class World {
       }
     }
 
-    // Every triangle has its own vertices and a single colour: that's the low-poly look.
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -179,14 +275,14 @@ export class World {
 
   buildWater() {
     const geometry = new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2);
-    const material = new THREE.MeshPhongMaterial({
+    this.waterMaterial = new THREE.MeshPhongMaterial({
       color: '#2d78a0',
       specular: '#bfe6ff',
       shininess: 90,
       transparent: true,
       opacity: 0.85,
     });
-    const water = new THREE.Mesh(geometry, material);
+    const water = new THREE.Mesh(geometry, this.waterMaterial);
     water.position.y = WATER_LEVEL;
     water.receiveShadow = true;
     this.scene.add(water);
@@ -202,14 +298,13 @@ export class World {
     asphalt.receiveShadow = true;
     this.scene.add(asphalt);
 
-    // White markings: [x, z, width, length]
     const marks = [];
     for (let mz = -length / 2 + 70; mz <= length / 2 - 70; mz += 40) marks.push([0, mz, 1, 18]);
     for (const side of [-1, 1]) {
-      marks.push([side * (width / 2 - 1.2), 0, 0.8, length - 10]); // edge lines
+      marks.push([side * (width / 2 - 1.2), 0, 0.8, length - 10]);
       for (const end of [-1, 1]) {
-        marks.push([side * 7, end * (length / 2 - 160), 4, 40]); // aiming points
-        for (let k = 0; k < 4; k++) marks.push([side * (3 + k * 3.6), end * (length / 2 - 22), 1.8, 28]); // threshold
+        marks.push([side * 7, end * (length / 2 - 160), 4, 40]);
+        for (let k = 0; k < 4; k++) marks.push([side * (3 + k * 3.6), end * (length / 2 - 22), 1.8, 28]);
       }
     }
     const markings = new THREE.InstancedMesh(
@@ -244,20 +339,17 @@ export class World {
       return mesh;
     };
 
-    // Hangar with a curved roof, doors facing the runway
     add(new THREE.BoxGeometry(28, 10, 24), wall, 75, y + 5, 120);
     const hangarRoof = add(new THREE.CylinderGeometry(14.5, 14.5, 24.4, 14, 1, false, Math.PI / 2, Math.PI), roof, 75, y + 10, 120);
     hangarRoof.rotation.x = Math.PI / 2;
     hangarRoof.scale.z = 0.45;
     add(new THREE.BoxGeometry(0.4, 8, 18), door, 60.9, y + 4, 120);
 
-    // Control tower
     add(new THREE.CylinderGeometry(2.4, 3, 16, 8), wall, 60, y + 8, -40);
     add(new THREE.CylinderGeometry(4.2, 3.6, 4, 8), glass, 60, y + 18, -40);
     add(new THREE.CylinderGeometry(4.8, 4.8, 0.6, 8), roof, 60, y + 20.3, -40);
     add(new THREE.SphereGeometry(0.5, 8, 6), red, 60, y + 21.2, -40);
 
-    // Windsock
     add(new THREE.CylinderGeometry(0.1, 0.12, 7, 6), wall, -32, y + 3.5, -280);
     const sock = add(new THREE.ConeGeometry(0.7, 3.4, 10, 1, true), orange, -33.6, y + 6.6, -280);
     sock.rotation.z = Math.PI / 2 - 0.2;
@@ -287,8 +379,8 @@ export class World {
     for (let attempt = 0; attempt < 40000 && n < max; attempt++) {
       const x = (this.random() * 2 - 1) * 2800;
       const z = (this.random() * 2 - 1) * 2800;
-      if (Math.abs(x - RUNWAY.x) < 140 && Math.abs(z - RUNWAY.z) < RUNWAY.length / 2 + 200) continue; // keep the airfield clear
-      if (fbm(this.detailNoise, x / 700, z / 700, 3) < 0.05) continue; // trees grow in patches
+      if (Math.abs(x - RUNWAY.x) < 140 && Math.abs(z - RUNWAY.z) < RUNWAY.length / 2 + 200) continue;
+      if (fbm(this.detailNoise, x / 700, z / 700, 3) < 0.05) continue;
       const h = this.heightAt(x, z);
       if (h < 6 || h > 220 || this.flatnessAt(x, z) < 0.85) continue;
 
@@ -304,18 +396,20 @@ export class World {
     for (const mesh of [foliage, trunks]) {
       mesh.count = n;
       mesh.castShadow = true;
-      mesh.frustumCulled = false; // instances are spread over the whole island
+      mesh.frustumCulled = false;
       this.scene.add(mesh);
     }
   }
 
   buildClouds() {
     const max = 900;
-    const clouds = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(1, 1),
-      new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#9fb4c8', emissiveIntensity: 0.35, flatShading: true }),
-      max,
-    );
+    this.cloudMaterial = new THREE.MeshLambertMaterial({
+      color: '#ffffff',
+      emissive: '#9fb4c8',
+      emissiveIntensity: 0.35,
+      flatShading: true,
+    });
+    const clouds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), this.cloudMaterial, max);
     const matrix = new THREE.Matrix4();
     const rotation = new THREE.Quaternion();
     const position = new THREE.Vector3();
@@ -347,15 +441,15 @@ export class World {
   }
 
   buildSky() {
-    const material = new THREE.ShaderMaterial({
+    this.skyMaterial = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       depthTest: false,
       uniforms: {
-        topColor: { value: SKY.top },
-        horizonColor: { value: SKY.horizon },
-        sunColor: { value: SKY.sun },
-        sunDirection: { value: SUN_DIRECTION },
+        topColor: { value: new THREE.Color('#2f78d0') },
+        horizonColor: { value: new THREE.Color('#cde3f3') },
+        sunColor: { value: new THREE.Color('#fff2d6') },
+        sunDirection: { value: this.sunDirection.clone() },
       },
       vertexShader: /* glsl */ `
         varying vec3 vWorldPosition;
@@ -381,14 +475,15 @@ export class World {
         }
       `,
     });
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(9000, 32, 16), material);
-    this.sky.renderOrder = -1; // drawn first, behind everything
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(9000, 32, 16), this.skyMaterial);
+    this.sky.renderOrder = -1;
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
   }
 
   buildLights() {
-    this.scene.add(new THREE.HemisphereLight('#dbeeff', '#5d5a48', 1.2));
+    this.hemiLight = new THREE.HemisphereLight('#dbeeff', '#5d5a48', 1.2);
+    this.scene.add(this.hemiLight);
     const sun = new THREE.DirectionalLight('#fff3dd', 2.6);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -406,10 +501,10 @@ export class World {
     this.sun = sun;
   }
 
-  // Keep the sky around the camera and the shadow-casting area around the plane.
+  // 保持天空穹顶跟随相机、阴影视锥聚焦于飞机周边区域
   update(camera, focus) {
     this.sky.position.copy(camera.position);
     this.sun.target.position.copy(focus);
-    this.sun.position.copy(focus).addScaledVector(SUN_DIRECTION, 500);
+    this.sun.position.copy(focus).addScaledVector(this.sunDirection, 500);
   }
 }
