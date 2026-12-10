@@ -1,4 +1,11 @@
+/**
+ * 航空电子仪表（HUD）、实时地形雷达小地图与气动遥测模块（src/hud.js）
+ * V2.0 升级：新增 Canvas 2D 实时海岛地形航图雷达（Minimap）、实时气动遥测面板、
+ * 以及全双语动态状态标签刷新。
+ */
 import * as THREE from 'three';
+import { WORLD_SIZE, RUNWAY, WATER_LEVEL } from './world.js';
+import { t } from './i18n.js';
 
 const DEG = Math.PI / 180;
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -39,9 +46,20 @@ export class Hud {
       markerArrow: $('marker-arrow'),
       markerLabel: $('marker-label'),
       help: $('help'),
+      // V2.0 新增：航图雷达与气动遥测
+      radarPanel: $('radar-panel'),
+      radarPlaneBadge: $('hud-plane-badge'),
+      radarEnvBadge: $('hud-env-badge'),
+      telePanel: $('telemetry-panel'),
+      teleAoa: $('tele-aoa'),
+      teleCl: $('tele-cl'),
+      teleLift: $('tele-lift'),
+      teleDrag: $('tele-drag'),
+      teleFps: $('tele-fps'),
     };
     this.el.help.addEventListener('click', () => this.toggleHelp(false));
 
+    // 1. 航空姿态仪（人工地平线）画布
     this.horizon = $('horizon');
     this.size = 168;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -50,8 +68,90 @@ export class Hud {
     this.ctx = this.horizon.getContext('2d');
     this.ctx.scale(dpr, dpr);
 
+    // 2. 实时航图雷达画布
+    this.radarCanvas = $('minimap');
+    this.radarSize = 168;
+    this.radarCanvas.width = this.radarSize * dpr;
+    this.radarCanvas.height = this.radarSize * dpr;
+    this.radarCtx = this.radarCanvas.getContext('2d');
+    this.radarCtx.scale(dpr, dpr);
+    this.radarBase = null;
+
+    this.viewMode = 'chase';
+    this.assistOn = true;
+    this.radarVisible = true;
+    this.telemetryVisible = true;
     this.messageTimer = 0;
     this.toastTimer = 0;
+  }
+
+  // 启动时将程序化海岛地形高程一次性离屏预渲染为雷达底图（零运行时性能开销）
+  initMinimap(world) {
+    const s = this.radarSize;
+    const off = document.createElement('canvas');
+    off.width = s;
+    off.height = s;
+    const ctx = off.getContext('2d');
+    const img = ctx.createImageData(s, s);
+    const data = img.data;
+    const half = WORLD_SIZE / 2;
+
+    for (let py = 0; py < s; py++) {
+      const wz = (py / (s - 1) - 0.5) * WORLD_SIZE;
+      for (let px = 0; px < s; px++) {
+        const wx = (px / (s - 1) - 0.5) * WORLD_SIZE;
+        const h = world.heightAt(wx, wz);
+        let r, g, b;
+        if (h < WATER_LEVEL - 12) {
+          r = 14; g = 38; b = 62;
+        } else if (h < WATER_LEVEL) {
+          r = 25; g = 68; b = 102;
+        } else if (h < 6) {
+          r = 186; g = 171; b = 128;
+        } else if (h < 95) {
+          r = 66; g = 132; b = 78;
+        } else if (h < 220) {
+          r = 46; g = 96; b = 62;
+        } else if (h < 320) {
+          r = 112; g = 106; b = 100;
+        } else {
+          r = 224; g = 234; b = 244;
+        }
+        const idx = (py * s + px) * 4;
+        data[idx] = r;
+        data[idx + 1] = g;
+        data[idx + 2] = b;
+        data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // 叠加雷达距离同心圆与坐标十字线
+    ctx.strokeStyle = 'rgba(127, 227, 255, 0.18)';
+    ctx.lineWidth = 1;
+    const c = s / 2;
+    for (const r of [s * 0.2, s * 0.38]) {
+      ctx.beginPath();
+      ctx.arc(c, c, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(c, 4);
+    ctx.lineTo(c, s - 4);
+    ctx.moveTo(4, c);
+    ctx.lineTo(s - 4, c);
+    ctx.stroke();
+
+    // 绘制中央机场跑道
+    const toPx = (v) => ((v + half) / WORLD_SIZE) * s;
+    const rx = toPx(RUNWAY.x);
+    const rz = toPx(RUNWAY.z);
+    const rw = Math.max(3, (RUNWAY.width / WORLD_SIZE) * s);
+    const rl = Math.max(14, (RUNWAY.length / WORLD_SIZE) * s);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(rx - rw / 2, rz - rl / 2, rw, rl);
+
+    this.radarBase = off;
   }
 
   show() {
@@ -67,17 +167,41 @@ export class Hud {
     this.el.help.classList.toggle('hidden', force === undefined ? undefined : !force);
   }
 
+  toggleRadar(force) {
+    this.radarVisible = force === undefined ? !this.radarVisible : force;
+    this.el.radarPanel.classList.toggle('hidden', !this.radarVisible);
+    return this.radarVisible;
+  }
+
+  toggleTelemetry(force) {
+    this.telemetryVisible = force === undefined ? !this.telemetryVisible : force;
+    this.el.telePanel.classList.toggle('hidden', !this.telemetryVisible);
+    return this.telemetryVisible;
+  }
+
   setAssist(on) {
-    this.el.assist.textContent = on ? 'ASSIST' : 'NO ASSIST';
+    this.assistOn = on;
+    this.el.assist.textContent = on ? t('assistOn') : t('assistOff');
     this.el.assist.classList.toggle('off', !on);
   }
 
-  setView(view) {
-    this.el.view.textContent = view === 'cockpit' ? 'COCKPIT' : 'CHASE';
-    this.toast(view === 'cockpit' ? 'Cockpit view' : 'Chase view');
+  setView(view, silent = false) {
+    this.viewMode = view;
+    this.el.view.textContent = view === 'cockpit' ? t('viewCockpit') : t('viewChase');
+    if (!silent) this.toast(view === 'cockpit' ? t('toastViewCockpit') : t('toastViewChase'));
   }
 
-  // A big centred message. duration = Infinity keeps it until cleared.
+  setBadges(planeName, envName) {
+    if (this.el.radarPlaneBadge) this.el.radarPlaneBadge.textContent = planeName;
+    if (this.el.radarEnvBadge) this.el.radarEnvBadge.textContent = envName;
+  }
+
+  refreshStaticLabels(planeName, envName) {
+    this.setAssist(this.assistOn);
+    this.setView(this.viewMode, true);
+    this.setBadges(planeName, envName);
+  }
+
   message(title, sub = '', duration = 3, tone = '') {
     const { message, messageTitle, messageSub } = this.el;
     messageTitle.textContent = title;
@@ -94,7 +218,7 @@ export class Hud {
   toast(text) {
     this.el.toast.textContent = text;
     this.el.toast.classList.remove('hidden');
-    this.toastTimer = 1.6;
+    this.toastTimer = 1.8;
   }
 
   update(dt, d) {
@@ -115,6 +239,23 @@ export class Hud {
     el.pullUp.classList.toggle('on', d.pullUp);
     this.drawHorizon(d.pitch, d.bank);
 
+    // 实时气动遥测面板刷新
+    if (this.telemetryVisible && d.telemetry) {
+      const tele = d.telemetry;
+      el.teleAoa.textContent = `${tele.aoaDeg >= 0 ? '+' : ''}${tele.aoaDeg.toFixed(1)}°`;
+      el.teleAoa.classList.toggle('warn', tele.aoaDeg > 13 && tele.aoaDeg <= 17.2);
+      el.teleAoa.classList.toggle('danger', tele.aoaDeg > 17.2);
+      el.teleCl.textContent = tele.cl.toFixed(2);
+      el.teleLift.textContent = `${tele.liftAcc.toFixed(1)} m/s²`;
+      el.teleDrag.textContent = `${tele.dragAcc.toFixed(1)} m/s²`;
+      el.teleFps.textContent = `${Math.round(tele.fps)}`;
+    }
+
+    // 实时航图雷达绘制
+    if (this.radarVisible && d.radar) {
+      this.drawMinimap(d.radar);
+    }
+
     if (this.messageTimer > 0 && this.messageTimer !== Infinity) {
       this.messageTimer -= dt;
       if (this.messageTimer <= 0) this.clearMessage();
@@ -125,7 +266,91 @@ export class Hud {
     }
   }
 
-  // Artificial horizon: the sky/ground ball tilts and slides opposite to the plane.
+  // 绘制实时航图雷达（地形底图 + 金环航标 + 导航虚线 + 飞机实时航向图标）
+  drawMinimap({ pos, headingDeg, rings, activeIndex, finished, elapsed }) {
+    const ctx = this.radarCtx;
+    const s = this.radarSize;
+    const half = WORLD_SIZE / 2;
+    const toPx = (v) => THREE.MathUtils.clamp(((v + half) / WORLD_SIZE) * s, 4, s - 4);
+
+    ctx.clearRect(0, 0, s, s);
+    if (this.radarBase) ctx.drawImage(this.radarBase, 0, 0, s, s);
+
+    const px = toPx(pos.x);
+    const pz = toPx(pos.z);
+
+    // 绘制引导虚线（指向当前目标金环，或全部通过后指向中央跑道）
+    const targetPoint = !finished && rings[activeIndex] ? rings[activeIndex].position : RUNWAY;
+    if (targetPoint) {
+      const tx = toPx(targetPoint.x);
+      const tz = toPx(targetPoint.z);
+      ctx.save();
+      ctx.strokeStyle = finished ? 'rgba(110, 231, 160, 0.8)' : 'rgba(255, 210, 63, 0.78)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, pz);
+      ctx.lineTo(tx, tz);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 绘制 10 个航标环位置
+    rings.forEach((ring, i) => {
+      const rx = toPx(ring.position.x);
+      const rz = toPx(ring.position.z);
+      if (ring.passed) {
+        ctx.fillStyle = 'rgba(110, 231, 160, 0.55)';
+        ctx.beginPath();
+        ctx.arc(rx, rz, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (i === activeIndex && !finished) {
+        const pulse = 5 + Math.sin(elapsed * 5) * 1.8;
+        ctx.strokeStyle = 'rgba(255, 210, 63, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(rx, rz, pulse, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffd23f';
+        ctx.beginPath();
+        ctx.arc(rx, rz, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = 'rgba(127, 227, 255, 0.7)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(rx, rz, 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    });
+
+    // 绘制飞机三角形航向图标
+    ctx.save();
+    ctx.translate(px, pz);
+    ctx.rotate(headingDeg * DEG);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#0c1420';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -6.5);
+    ctx.lineTo(5, 5.5);
+    ctx.lineTo(0, 2.8);
+    ctx.lineTo(-5, 5.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 正北标识 N
+    ctx.fillStyle = 'rgba(238, 245, 255, 0.85)';
+    ctx.font = '700 10px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText('N', s / 2, 4);
+  }
+
+  // 航空人工地平线姿态仪
   drawHorizon(pitch, bank) {
     const ctx = this.ctx;
     const s = this.size;
@@ -153,7 +378,7 @@ export class Hud {
 
     ctx.lineWidth = 1.5;
     ctx.fillStyle = '#ffffff';
-    ctx.font = '600 9px "JetBrains Mono", monospace';
+    ctx.font = '600 9px Consolas, monospace';
     ctx.textBaseline = 'middle';
     for (let deg = -80; deg <= 80; deg += 10) {
       if (deg === 0) continue;
@@ -174,7 +399,6 @@ export class Hud {
     ctx.fill();
     ctx.restore();
 
-    // fixed parts: bank scale and the little aircraft symbol
     ctx.save();
     ctx.translate(r, r);
     ctx.strokeStyle = 'rgba(255,255,255,0.85)';
@@ -205,7 +429,7 @@ export class Hud {
     ctx.restore();
   }
 
-  // A diamond over the next target, or an arrow at the screen edge pointing toward it.
+  // 屏幕内目标菱形框 / 屏幕外边缘引导箭头
   updateMarker(camera, target, label) {
     const { marker, markerArrow, markerLabel } = this.el;
     if (!target) {
